@@ -943,8 +943,25 @@ def correr_watcher(
                     client_factura.login(credenciales)
                 except Exception:  # noqa: BLE001 - ya está logueado, el campo no aparece
                     pass
+                # Confirmado con error real (Punto de Venta/Número vacíos en
+                # pantalla): el extractor automático de número de
+                # comprobante (ver extraer_comprobante_md/_some y
+                # PROVIDER_COMPROBANTE_PARSERS) ya existe y se usa en la
+                # rama de --modo solo-validar con varios PDFs, pero acá en
+                # el bucle principal nunca se llamaba -- procesar_factura()
+                # se quedaba sin punto_venta/numero y dejaba esos dos
+                # campos obligatorios en blanco para completar a mano.
                 try:
-                    reporte = procesar_factura(pdf_path, client_factura, carpetas)
+                    slug_pdf = identificar_proveedor(pdf_path)
+                    extractor_comprobante = PROVIDER_COMPROBANTE_PARSERS.get(slug_pdf)
+                    resultado_comprobante = extractor_comprobante(pdf_path) if extractor_comprobante else None
+                    punto_venta_pdf, numero_pdf = resultado_comprobante or (None, None)
+                except Exception:  # noqa: BLE001 - si no se puede leer, queda para completar a mano
+                    punto_venta_pdf, numero_pdf = None, None
+                try:
+                    reporte = procesar_factura(
+                        pdf_path, client_factura, carpetas, punto_venta=punto_venta_pdf, numero=numero_pdf
+                    )
                 except PasoCentumError as exc:
                     reporte = f"ERROR procesando {pdf_path.name}: {exc}"
 
