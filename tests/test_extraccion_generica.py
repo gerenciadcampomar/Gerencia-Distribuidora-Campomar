@@ -3,6 +3,7 @@ from campomar_compras.extraccion_generica import (
     _buscar_codigos_sueltos,
     _es_token_codigo,
     _lineas_por_ancla_de_cantidad,
+    _lineas_por_cantidad_y_codigo_entre_parentesis,
     extraer_lineas_generico,
 )
 
@@ -50,6 +51,46 @@ def test_ancla_de_cantidad_no_confunde_un_precio_con_cantidad():
 
     matches = [m.group(0) for m in _CANTIDAD_ANCLA_RE.finditer(texto)]
     assert matches == ["1.00"]
+
+
+def test_cantidad_y_codigo_entre_parentesis_caso_simple(tmp_path, monkeypatch):
+    # Caso real confirmado (Autopartes Oro): "<cantidad entera> (<código>)
+    # <descripción>..." -- sin ",00"/".00", la otra ancla no lo reconoce.
+    texto = "1 (11601) Terminal pala hembra de 2,8 mm. con traba 5.900,00 (0%) 0,00 (43%) 2.537,00 21% 3.363,00 3.363,00\n"
+    monkeypatch.setattr(extraccion_generica, "extraer_texto", lambda pdf_path: texto)
+    lineas = _lineas_por_cantidad_y_codigo_entre_parentesis(tmp_path / "prueba.pdf")
+    assert len(lineas) == 1
+    assert lineas[0].codigo_proveedor == "11601"
+    assert lineas[0].cantidad == 1.0
+
+
+def test_cantidad_y_codigo_entre_parentesis_con_signo_propio_del_articulo():
+    # Caso real: "11701 (+)" y "11701 (-)" son dos artículos DISTINTOS
+    # (Positivo/Negativo), no una variante de cantidad del mismo código --
+    # el signo entre paréntesis anidados tiene que quedar como parte del
+    # código, no perderse.
+    texto = (
+        "50 (11701 (+)) Borne universal comun Positivo 2.800,00 (0%) 0,00 (43%) 1.204,00 21% 1.596,00 79.800,00\n"
+        "50 (11701 (-)) Borne universal comun Negativo 2.800,00 (0%) 0,00 (43%) 1.204,00 21% 1.596,00 79.800,00\n"
+    )
+    import campomar_compras.extraccion_generica as eg
+
+    matches = list(eg._CANTIDAD_CODIGO_PARENTESIS_RE.finditer(texto))
+    codigos = [m.group("codigo") for m in matches]
+    assert codigos == ["11701 (+)", "11701 (-)"]
+
+
+def test_extraer_lineas_generico_combina_las_dos_anclas(tmp_path, monkeypatch):
+    # Una línea que solo la ancla de ",00" reconoce, y otra que solo la de
+    # paréntesis reconoce -- las dos deben aparecer, sin duplicar.
+    texto = (
+        "1.00 101162 CUBRE IMPULSOR TRAFIC 29,739.82 29,739.82\n"
+        "15 (11607) Terminal pala hembra de 6,35 mm. con traba. 11.500,00\n"
+    )
+    monkeypatch.setattr(extraccion_generica, "extraer_texto", lambda pdf_path: texto)
+    lineas = extraer_lineas_generico(tmp_path / "prueba.pdf")
+    codigos = {l.codigo_proveedor: l.cantidad for l in lineas}
+    assert codigos == {"101162": 1.0, "11607": 15.0}
 
 
 def test_buscar_codigos_sueltos_encuentra_codigo_pegado_en_descripcion(tmp_path, monkeypatch):

@@ -16,12 +16,21 @@ da 0 filas. En vez de depender de una tabla, se usa la CANTIDAD como ancla
 las facturas casi siempre facturan en unidades enteras) y se mira el
 token pegado al lado (antes o después, según el proveedor) para
 identificar el código -- funciona bien cuando código y cantidad están uno
-al lado del otro en el renglón (confirmado con Some). Para el caso en que
-el código queda lejos de la cantidad (con toda la descripción en el
-medio), esta pasada no lo encuentra -- ahí entra la búsqueda inversa
-(ver extraer_lineas_generico): confirma que el código SÍ está en algún
-lado del texto, aunque no pueda saber la cantidad exacta de esa línea
-puntual (queda marcado aparte para revisión manual, ver watcher.py).
+al lado del otro en el renglón (confirmado con Some).
+
+Segundo patrón de ancla, además del anterior: hay proveedores que
+imprimen la cantidad como entero SIN decimales, pero con el código entre
+paréntesis pegado al lado (ej. "50 (11701 (+)) Borne universal comun
+Positivo...", confirmado real con Autopartes Oro) -- ahí la cantidad y
+el código salen del mismo match, sin ambigüedad de qué token adyacente es
+cuál (ver _lineas_por_cantidad_y_codigo_entre_parentesis).
+
+Para el caso en que el código queda lejos de la cantidad (con toda la
+descripción en el medio) y ninguna de las dos anclas lo encuentra, entra
+la búsqueda inversa (ver extraer_lineas_generico): confirma que el
+código SÍ está en algún lado del texto, aunque no pueda saber la
+cantidad exacta de esa línea puntual (queda marcado aparte para revisión
+manual, ver watcher.py).
 """
 
 from __future__ import annotations
@@ -86,6 +95,30 @@ def _lineas_por_ancla_de_cantidad(pdf_path: Path) -> list[InvoiceLine]:
     return lineas
 
 
+# "<cantidad entera> (<código>)" al principio del renglón -- el código
+# puede traer un signo propio entre paréntesis anidados (ej. "11701 (+)"
+# vs. "11701 (-)", confirmado real: son artículos DISTINTOS -- positivo y
+# negativo -- no una variante de cantidad, igual que pasó con "17001" vs
+# "17001 I" en MD).
+_CANTIDAD_CODIGO_PARENTESIS_RE = re.compile(
+    r"^(?P<cantidad>\d{1,4})\s+\((?P<codigo>\d+(?:\s*\([+-]\))?)\)", re.MULTILINE
+)
+
+
+def _lineas_por_cantidad_y_codigo_entre_parentesis(pdf_path: Path) -> list[InvoiceLine]:
+    texto = extraer_texto(pdf_path)
+    return [
+        InvoiceLine(
+            codigo_proveedor=m.group("codigo"),
+            descripcion="",
+            cantidad=float(m.group("cantidad")),
+            precio_unitario=0.0,
+            subtotal=0.0,
+        )
+        for m in _CANTIDAD_CODIGO_PARENTESIS_RE.finditer(texto)
+    ]
+
+
 def _buscar_codigos_sueltos(pdf_path: Path, codigos: list[str]) -> list[InvoiceLine]:
     """Para códigos del remito que la pasada por ancla de cantidad no
     encontró: busca cada uno como texto suelto en el PDF entero (ej.
@@ -114,13 +147,18 @@ def _buscar_codigos_sueltos(pdf_path: Path, codigos: list[str]) -> list[InvoiceL
 def extraer_lineas_generico(pdf_path: Path, codigos_remito: list[str] | None = None) -> list[InvoiceLine]:
     """codigos_remito: lista de "Código propio Proveedor" ya leídos del
     remito en Centum -- si se pasa, cualquiera de esos códigos que NO
-    haya aparecido por ancla de cantidad se busca también como texto
-    suelto en el PDF (ver _buscar_codigos_sueltos); esas líneas quedan
-    con cantidad=1.0 sin confirmar, para que watcher.py las marque aparte
-    en el reporte."""
+    haya aparecido por ninguna de las dos anclas se busca también como
+    texto suelto en el PDF (ver _buscar_codigos_sueltos); esas líneas
+    quedan con cantidad=1.0 sin confirmar, para que watcher.py las marque
+    aparte en el reporte."""
     lineas = _lineas_por_ancla_de_cantidad(pdf_path)
+    ya_encontrados = {l.codigo_proveedor for l in lineas}
+    for linea in _lineas_por_cantidad_y_codigo_entre_parentesis(pdf_path):
+        if linea.codigo_proveedor in ya_encontrados:
+            continue
+        lineas.append(linea)
+        ya_encontrados.add(linea.codigo_proveedor)
     if codigos_remito:
-        ya_encontrados = {l.codigo_proveedor for l in lineas}
         faltan = [c for c in codigos_remito if c not in ya_encontrados]
         lineas.extend(_buscar_codigos_sueltos(pdf_path, faltan))
     return lineas
