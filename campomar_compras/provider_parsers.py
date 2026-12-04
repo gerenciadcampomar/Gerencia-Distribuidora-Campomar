@@ -85,6 +85,19 @@ def parse_totales_nosso(pdf_path: Path) -> InvoiceTotals:
     )
 
 
+NOSSO_COMPROBANTE_RE = re.compile(r"^[A-Z]\s+(\d{4})-(\d{8})", re.MULTILINE)
+
+
+def extraer_comprobante_nosso(pdf_path: Path) -> tuple[str, str] | None:
+    """Punto de venta y número del comprobante (ej. "A 0015-00142283" ->
+    ("0015", "00142283")), confirmado en la primera línea del PDF real."""
+    texto = extraer_texto(pdf_path)
+    m = NOSSO_COMPROBANTE_RE.search(texto)
+    if not m:
+        return None
+    return m.group(1), m.group(2)
+
+
 # --- Ralux --------------------------------------------------------------
 
 RALUX_LINE_RE = re.compile(
@@ -686,12 +699,13 @@ PROVIDER_FECHA_PARSERS = {
     "some": extraer_fecha_some,
 }
 
-# Idem para punto de venta/número: por ahora solo MD lo saca solo del PDF
-# (ver extraer_comprobante_md) -- el resto de los proveedores sigue
-# necesitando --punto-venta/--numero a mano.
+# Idem para punto de venta/número: los proveedores de esta lista lo sacan
+# solos del PDF (ver extraer_comprobante_md/_some/_nosso) -- el resto
+# sigue necesitando --punto-venta/--numero a mano.
 PROVIDER_COMPROBANTE_PARSERS = {
     "md": extraer_comprobante_md,
     "some": extraer_comprobante_some,
+    "nosso": extraer_comprobante_nosso,
 }
 
 

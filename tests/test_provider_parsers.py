@@ -13,6 +13,7 @@ from campomar_compras.provider_parsers import (
     extraer_fecha_md,
     NOSSO_ALICUOTA_RE,
     NOSSO_LINE_RE,
+    extraer_comprobante_nosso,
     RALUX_LINE_RE,
     RALUX_PERCEPCION_RE,
     RALUX_SUBTOTAL_RE,
@@ -154,6 +155,12 @@ def test_ralux_regla_codigo_via_mapping_store(tmp_path):
 def test_nosso_sin_duplicado_recorta_segunda_copia():
     texto = "factura original\nDuplicado\nfactura repetida"
     assert _sin_duplicado(texto) == "factura original\n"
+
+
+def test_nosso_comprobante_punto_venta_y_numero(tmp_path, monkeypatch):
+    texto = "A 0015-00142283\nFACTURA\nCódigo Nº1\n"
+    monkeypatch.setattr(provider_parsers, "extraer_texto", lambda pdf_path: texto)
+    assert extraer_comprobante_nosso(tmp_path / "nosso_prueba.pdf") == ("0015", "00142283")
 
 
 def test_bronco_unir_celda_corta_numero_sin_dejar_espacio():
