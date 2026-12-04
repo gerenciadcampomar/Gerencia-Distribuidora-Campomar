@@ -194,19 +194,32 @@ class CentumBrowserClient:
         (arriba a la izquierda) antes de poder clickear cualquier módulo.
         Es un <div class="menu-wrapper" onclick="OpenMenu();">, confirmado
         inspeccionando la página real (no tiene rol accesible, por eso no
-        se podía encontrar por texto/rol)."""
+        se podía encontrar por texto/rol).
+
+        Confirmado con error real (captura de depuración en blanco, página
+        totalmente en blanco): justo después del login la página puede
+        todavía no haber terminado de renderizar cuando se intenta abrir el
+        menú -- "networkidle" en login() se puede disparar un instante
+        antes de que termine de cargar. Mismo patrón de timing ya visto en
+        Fecha Documento y en seleccionar_remitos. Por eso acá se reintenta
+        varias veces con una espera creciente antes de rendirse, en vez de
+        un solo intento con timeout corto por candidato."""
         candidatos = [
             lambda: self.page.locator(".menu-wrapper").first,
             lambda: self.page.get_by_role("button", name="menu").first,
             lambda: self.page.locator("[aria-label*='menu' i]").first,
             lambda: self.page.locator("header button, nav button").first,
         ]
-        for candidato in candidatos:
-            try:
-                candidato().click(timeout=3000)
-                return
-            except Exception:  # noqa: BLE001
-                continue
+        intentos = 4
+        for intento in range(intentos):
+            for candidato in candidatos:
+                try:
+                    candidato().click(timeout=3000)
+                    return
+                except Exception:  # noqa: BLE001
+                    continue
+            if intento < intentos - 1:
+                self.page.wait_for_timeout(3000)
         raise PasoCentumError(
             "No encontré el botón de las tres rayas para abrir el menú lateral. "
             "Revisar la captura de depuración."
