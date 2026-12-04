@@ -183,8 +183,24 @@ class CentumBrowserClient:
                     self.page.get_by_text(credenciales.sucursal, exact=False).first.click()
                 except Exception:  # noqa: BLE001
                     pass
+            paginas_antes = list(self.page.context.pages)
             self.page.get_by_role("button", name="Ingresar").click()
             self.page.wait_for_load_state("networkidle")
+            # Confirmado con error real: con la URL de login que incluye
+            # "?dominio=..." el botón "Ingresar" puede abrir la pantalla de
+            # "Bienvenida" en una PESTAÑA/VENTANA NUEVA del navegador en vez
+            # de navegar en la misma -- mismo patrón de pestaña nueva ya
+            # visto en abrir_remitos_pendientes (con el botón "Agregar").
+            # Si no se detecta esto, self.page se queda apuntando a la
+            # pestaña vieja (que después de este click puede quedar en
+            # blanco o en una pantalla ya abandonada), y cualquier paso
+            # siguiente (como abrir el menú lateral) no encuentra nada,
+            # aunque un humano mirando la pestaña nueva vea todo normal.
+            paginas_nuevas = [p for p in self.page.context.pages if p not in paginas_antes]
+            if paginas_nuevas:
+                nueva = paginas_nuevas[-1]
+                nueva.wait_for_load_state("networkidle")
+                self.page = nueva
 
         self._paso("login", accion)
 
@@ -220,6 +236,16 @@ class CentumBrowserClient:
                     continue
             if intento < intentos - 1:
                 self.page.wait_for_timeout(3000)
+        # DIAGNÓSTICO TEMPORAL: mismo patrón que en abrir_remitos_pendientes
+        # -- si ni reintentando aparece el menú, puede ser que login() no
+        # haya detectado una pestaña/ventana nueva (o que haya una pestaña
+        # de más por otro motivo). Imprime la URL de self.page y de todas
+        # las pestañas abiertas en el contexto, para confirmar con
+        # evidencia real en vez de seguir adivinando.
+        print(f"[diagnóstico] self.page.url: {self.page.url!r}")
+        print(f"[diagnóstico] pestañas abiertas en el contexto: {len(self.page.context.pages)}")
+        for i, pag in enumerate(self.page.context.pages):
+            print(f"[diagnóstico] pestaña[{i}] url: {pag.url!r}")
         raise PasoCentumError(
             "No encontré el botón de las tres rayas para abrir el menú lateral. "
             "Revisar la captura de depuración."
