@@ -186,17 +186,21 @@ class CentumBrowserClient:
             paginas_antes = list(self.page.context.pages)
             self.page.get_by_role("button", name="Ingresar").click()
             self.page.wait_for_load_state("networkidle")
-            # Confirmado con error real: con la URL de login que incluye
-            # "?dominio=..." el botón "Ingresar" puede abrir la pantalla de
-            # "Bienvenida" en una PESTAÑA/VENTANA NUEVA del navegador en vez
-            # de navegar en la misma -- mismo patrón de pestaña nueva ya
-            # visto en abrir_remitos_pendientes (con el botón "Agregar").
-            # Si no se detecta esto, self.page se queda apuntando a la
-            # pestaña vieja (que después de este click puede quedar en
-            # blanco o en una pantalla ya abandonada), y cualquier paso
-            # siguiente (como abrir el menú lateral) no encuentra nada,
-            # aunque un humano mirando la pestaña nueva vea todo normal.
-            paginas_nuevas = [p for p in self.page.context.pages if p not in paginas_antes]
+            # Confirmado con error real (captura de depuración): con la URL
+            # de login que incluye "?dominio=..." el botón "Ingresar" abre
+            # efectivamente una PESTAÑA NUEVA -- pero es al revés de lo que
+            # parecía al principio: esa pestaña nueva queda en blanco
+            # ("about:blank", sin navegar a ningún lado), mientras que la
+            # pantalla de "Bienvenida" real carga en la pestaña ORIGINAL
+            # (la misma de siempre, la que ve el usuario cuando entra a
+            # mano). Por eso acá sólo se sigue a una pestaña nueva si tiene
+            # contenido real -- una en blanco se ignora y se sigue
+            # trabajando sobre self.page tal como estaba.
+            paginas_nuevas = [
+                p
+                for p in self.page.context.pages
+                if p not in paginas_antes and p.url not in ("about:blank", "")
+            ]
             if paginas_nuevas:
                 nueva = paginas_nuevas[-1]
                 nueva.wait_for_load_state("networkidle")
