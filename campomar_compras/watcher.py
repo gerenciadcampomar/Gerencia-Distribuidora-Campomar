@@ -157,10 +157,17 @@ def procesar_factura(
 ) -> str:
     """Devuelve el texto del reporte generado para esta factura.
 
-    OJO: punto_venta y numero todavía hay que pasarlos a mano (leídos del
-    PDF por una persona) -- falta un extractor automático del número de
-    comprobante (ej. "0015-00141664") para el modo completo. La fecha sí
-    se extrae sola del PDF.
+    Estandarizado para TODOS los proveedores (calibrados o no, pedido
+    explícito del usuario): en esta etapa solo se valida y se corrige en
+    pantalla código, cantidad, Conceptos faltantes y Regímenes Especiales
+    -- precio y descuentos NO se comparan (match_remitos_contra_factura se
+    llama con comparar_precio=False) y no son lo que decide el veredicto
+    final del reporte. Queda para una etapa siguiente.
+
+    punto_venta y numero se extraen solos del PDF cuando el proveedor
+    tiene un extractor registrado en PROVIDER_COMPROBANTE_PARSERS (ver
+    correr_watcher, modo completo); si no hay uno, quedan en blanco en
+    Centum para completarlos a mano. La fecha sí se extrae sola siempre.
 
     es_ultima_del_lote: confirmado con el usuario que un código remitido
     de más (excedente, total o parcial) no es un problema de ESTA factura
@@ -228,7 +235,12 @@ def procesar_factura(
     client.seleccionar_remitos(numeros_elegidos)
 
     remitos_cargados = client.leer_articulos_cargados()
-    resultados = match_remitos_contra_factura(remitos_cargados, lineas_factura, mapping)
+    # comparar_precio=False: pedido explícito del usuario -- esta etapa
+    # estandariza códigos/cantidades/conceptos/regímenes para TODOS los
+    # proveedores (calibrados o no); precio y descuentos quedan para la
+    # siguiente etapa, no se comparan ni se usan para decidir si se puede
+    # guardar (ver el final de esta función).
+    resultados = match_remitos_contra_factura(remitos_cargados, lineas_factura, mapping, comparar_precio=False)
 
     excedentes = [r for r in resultados if r.status.value == "excedente"]
     for r in excedentes:
@@ -325,20 +337,15 @@ def procesar_factura(
     except PasoCentumError:
         subtotal_sistema_real = None
 
+    # validar_subtotal se sigue calculando y se muestra en el reporte como
+    # referencia, pero YA NO decide el veredicto final -- pedido explícito
+    # del usuario: esta etapa estandariza códigos/cantidades/conceptos/
+    # regímenes para todos los proveedores; precio y descuentos quedan
+    # para la siguiente etapa, no se usan todavía para decidir si se
+    # puede guardar.
     validacion = validar_subtotal(resultados, totales_factura, subtotal_sistema_real=subtotal_sistema_real)
 
     numero_comprobante = f"{punto_venta}-{numero}" if punto_venta and numero else pdf_path.name
-    if validacion.ok:
-        notificar_usuario(
-            f"Compra lista para guardar ({slug})",
-            f"Comprobante {numero_comprobante}: códigos, cantidades, precios y "
-            f"descuentos OK. {validacion.detalle} Revisá y guardá en Centum.",
-        )
-    else:
-        notificar_usuario(
-            f"Compra con diferencias ({slug})",
-            f"Comprobante {numero_comprobante}: {validacion.detalle} NO guardes sin revisar.",
-        )
 
     # Marcador aparte, pedido explícito del usuario: necesita saber de
     # entrada si lo que va a ver en pantalla (códigos y cantidades) ya
@@ -347,14 +354,27 @@ def procesar_factura(
     # ¿cierra la plata?). Si quedó algo que no se pudo ajustar solo
     # (código repetido en varios renglones sin un subconjunto exacto, o
     # un ajuste que no se pudo verificar en pantalla), todavía NO está.
+    # Esta es ahora la señal que decide el veredicto final (ver más abajo)
+    # -- precio y descuentos ya no son parte de esta decisión.
     codigos_sin_resolver = excedentes_parciales_sin_ajustar + ajustes_no_verificados
     if codigos_sin_resolver:
         marcador_codigos = (
             f">>> CÓDIGOS Y CANTIDADES: NO OK -- quedaron {len(codigos_sin_resolver)} código(s) "
             "sin poder ajustar solo, no coinciden todavía con el comprobante (ver detalle abajo). <<<"
         )
+        notificar_usuario(
+            f"Compra con pendientes ({slug})",
+            f"Comprobante {numero_comprobante}: quedaron {len(codigos_sin_resolver)} código(s) "
+            "sin poder ajustar solo (ver reporte). Precio y descuentos todavía no se validan "
+            "en esta etapa. NO guardes sin revisar.",
+        )
     else:
         marcador_codigos = ">>> CÓDIGOS Y CANTIDADES: OK -- lo que ves en pantalla coincide con el comprobante. <<<"
+        notificar_usuario(
+            f"Compra lista para revisar ({slug})",
+            f"Comprobante {numero_comprobante}: códigos y cantidades OK. Precio y descuentos "
+            "todavía no se validan en esta etapa -- revisalos vos antes de guardar.",
+        )
 
     lineas_reporte = [
         f"Factura: {pdf_path.name}",
@@ -471,11 +491,14 @@ def procesar_factura(
         "",
         f"Subtotal sistema: ${validacion.subtotal_sistema:,.2f}",
         f"Subtotal factura: ${validacion.subtotal_factura:,.2f}",
-        validacion.detalle,
+        f"{validacion.detalle} (de referencia -- precio y descuentos todavía no se "
+        "validan en esta etapa, no es lo que decide si se puede guardar)",
         "",
-        ">>> PASS: anda a Centum, revisá la compra y guardala vos mismo. <<<"
-        if validacion.ok
-        else ">>> FAIL: NO guardes, revisá las diferencias. La pestaña quedó abierta. <<<",
+        ">>> NO guardes todavía: hay códigos/cantidades sin resolver (ver arriba). La "
+        "pestaña quedó abierta. <<<"
+        if codigos_sin_resolver
+        else ">>> Códigos y cantidades OK. Precio y descuentos NO están validados en "
+        "esta etapa -- revisalos a mano antes de guardar. <<<",
     ]
     return "\n".join(lineas_reporte)
 
