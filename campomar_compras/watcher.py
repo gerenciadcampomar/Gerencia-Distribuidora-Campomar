@@ -925,6 +925,24 @@ def correr_watcher(
                 print(f"Procesando {pdf_path.name}...")
                 nueva_pestana = context.new_page()
                 client_factura = CentumBrowserClient(nueva_pestana, directorio_debug=carpetas.base / "debug")
+                # BUG REAL encontrado con evidencia (captura + diagnóstico
+                # de consola): esta pestaña nueva arranca en blanco
+                # (about:blank) y acá nunca se la navegaba a ningún lado
+                # antes de intentar ir_a_compras_crear() -- por eso nunca
+                # encontraba el menú: no es que tardara en cargar, es que
+                # no había NADA cargado, ni siquiera el login. Mismo
+                # patrón que ya se resolvía bien en la rama de
+                # --modo solo-validar con varios PDFs (más abajo en este
+                # archivo): pestaña nueva en el mismo contexto comparte
+                # cookies/sesión, pero igual hay que mandarla a la URL de
+                # Centum y, si no quedó la sesión, volver a loguearse.
+                nueva_pestana.goto(credenciales.url_login)
+                nueva_pestana.wait_for_load_state("networkidle")
+                try:
+                    nueva_pestana.get_by_placeholder("Usuario").wait_for(timeout=3000)
+                    client_factura.login(credenciales)
+                except Exception:  # noqa: BLE001 - ya está logueado, el campo no aparece
+                    pass
                 try:
                     reporte = procesar_factura(pdf_path, client_factura, carpetas)
                 except PasoCentumError as exc:
