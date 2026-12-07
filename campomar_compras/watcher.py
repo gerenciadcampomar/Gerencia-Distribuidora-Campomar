@@ -36,6 +36,7 @@ from campomar_compras.models import MatchResult
 from campomar_compras.extraccion_generica import extraer_lineas_generico
 from campomar_compras.provider_identificacion import (
     cuit_proveedor,
+    extraer_comprobante_factura,
     extraer_cuit_proveedor,
     extraer_fecha_factura,
     identificar_proveedor,
@@ -853,9 +854,12 @@ def correr_watcher(
                 # uno, en orden de la FECHA DE LA FACTURA (no del nombre
                 # del archivo) -- pedido del usuario, para suscribirlos en
                 # el orden real en que se facturaron. punto_venta/numero
-                # se sacan solos del PDF para los proveedores que lo
-                # tengan calibrado (ver PROVIDER_COMPROBANTE_PARSERS); si
-                # no, quedan en blanco para completarlos a mano en Centum.
+                # se sacan solos del PDF, con el extractor calibrado del
+                # proveedor si lo tiene (ver PROVIDER_COMPROBANTE_PARSERS)
+                # y si no con el patrón genérico "NNNN-NNNNNNNN" (ver
+                # extraer_comprobante_factura, confirmado real en varios
+                # proveedores sin relación entre sí); si tampoco eso
+                # encuentra nada, quedan en blanco para completar a mano.
                 pendientes = sorted(carpetas.pendientes.glob("*.pdf"))
                 if not pendientes:
                     raise SystemExit(
@@ -876,9 +880,7 @@ def correr_watcher(
                 def _comprobante_para(p: Path) -> tuple[str | None, str | None]:
                     try:
                         slug_p = identificar_proveedor(p)
-                        extractor = PROVIDER_COMPROBANTE_PARSERS.get(slug_p)
-                        if extractor is None:
-                            return None, None
+                        extractor = PROVIDER_COMPROBANTE_PARSERS.get(slug_p, extraer_comprobante_factura)
                         resultado = extractor(p)
                         return resultado if resultado else (None, None)
                     except Exception:  # noqa: BLE001 - si no se puede leer, queda para completar a mano
@@ -968,17 +970,21 @@ def correr_watcher(
                     pass
                 # Confirmado con error real (Punto de Venta/Número vacíos en
                 # pantalla): el extractor automático de número de
-                # comprobante (ver extraer_comprobante_md/_some y
+                # comprobante (ver extraer_comprobante_md/_some/_nosso y
                 # PROVIDER_COMPROBANTE_PARSERS) ya existe y se usa en la
                 # rama de --modo solo-validar con varios PDFs, pero acá en
                 # el bucle principal nunca se llamaba -- procesar_factura()
                 # se quedaba sin punto_venta/numero y dejaba esos dos
-                # campos obligatorios en blanco para completar a mano.
+                # campos obligatorios en blanco para completar a mano. Si
+                # el proveedor no tiene extractor propio (o ni se
+                # identifica), se usa el patrón genérico "NNNN-NNNNNNNN"
+                # (ver extraer_comprobante_factura, confirmado real en
+                # varios proveedores sin relación entre sí) antes de
+                # rendirse y dejarlo en blanco.
                 try:
                     slug_pdf = identificar_proveedor(pdf_path)
-                    extractor_comprobante = PROVIDER_COMPROBANTE_PARSERS.get(slug_pdf)
-                    resultado_comprobante = extractor_comprobante(pdf_path) if extractor_comprobante else None
-                    punto_venta_pdf, numero_pdf = resultado_comprobante or (None, None)
+                    extractor_comprobante = PROVIDER_COMPROBANTE_PARSERS.get(slug_pdf, extraer_comprobante_factura)
+                    punto_venta_pdf, numero_pdf = extractor_comprobante(pdf_path) or (None, None)
                 except Exception:  # noqa: BLE001 - si no se puede leer, queda para completar a mano
                     punto_venta_pdf, numero_pdf = None, None
                 try:

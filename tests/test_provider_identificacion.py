@@ -1,7 +1,14 @@
 import datetime
 
 import campomar_compras.provider_identificacion as provider_identificacion
-from campomar_compras.provider_identificacion import CUIT_RE, FECHA_RE, _normalizar_cuit, identificar_proveedor
+from campomar_compras.provider_identificacion import (
+    COMPROBANTE_RE,
+    CUIT_RE,
+    FECHA_RE,
+    _normalizar_cuit,
+    extraer_comprobante_factura,
+    identificar_proveedor,
+)
 
 
 def test_cuit_con_guiones():
@@ -62,3 +69,24 @@ def test_identificar_por_nombre_archivo_sin_coincidencia(tmp_path, monkeypatch):
     pdf_falso = tmp_path / "comprobante_generico.pdf"
     pdf_falso.write_bytes(b"x")
     assert identificar_proveedor(pdf_falso) is None
+
+
+def test_comprobante_re_reconoce_el_patron_en_varios_proveedores_reales():
+    # Confirmado real en cuatro proveedores sin relación entre sí (MD,
+    # Some, Nosso, Autopartes Oro): todos numeran "NNNN-NNNNNNNN" en algún
+    # lado cerca del principio -- parece ser la convención estándar
+    # argentina, no una casualidad de un proveedor puntual.
+    casos = {
+        "Nº 00003- 00013991": ("00003", "00013991"),
+        "FACTURA A 0004-00081152": ("0004", "00081152"),
+        "A 0015-00142283": ("0015", "00142283"),
+        "AUTOPARTES ORO S.R.L. A Factura\n0002-00004304": ("0002", "00004304"),
+    }
+    for texto, esperado in casos.items():
+        m = COMPROBANTE_RE.search(texto)
+        assert m.groups() == esperado, texto
+
+
+def test_extraer_comprobante_factura_devuelve_none_sin_el_patron(tmp_path, monkeypatch):
+    monkeypatch.setattr(provider_identificacion, "extraer_texto", lambda pdf_path: "sin ningún número de comprobante")
+    assert extraer_comprobante_factura(tmp_path / "prueba.pdf") is None

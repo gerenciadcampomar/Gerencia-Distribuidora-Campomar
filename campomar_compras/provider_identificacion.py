@@ -26,6 +26,30 @@ CUIT_RE = re.compile(
 # ceros a la izquierda en día/mes.
 FECHA_RE = re.compile(r"FECHA\s*:?\s*(\d{1,2})/(\d{1,2})/(\d{4})", re.IGNORECASE)
 
+# Punto de venta y número del comprobante, formato estándar argentino
+# "NNNN-NNNNNNNN" (4 o 5 dígitos, guion, 6 a 8 dígitos) -- confirmado real
+# que aparece así, cerca del principio del documento, en CUATRO
+# proveedores distintos con layouts totalmente diferentes (MD "Nº 00003-
+# 00013991", Some "FACTURA A 0004-00081152", Nosso "A 0015-00142283",
+# Autopartes Oro "0002-00004304"): parece ser la convención estándar de
+# numeración de comprobantes en Argentina, no una casualidad de un
+# proveedor puntual. Se usa como respaldo genérico para cualquier
+# proveedor sin un extractor a medida (ver PROVIDER_COMPROBANTE_PARSERS
+# en provider_parsers.py, que tiene prioridad cuando existe).
+COMPROBANTE_RE = re.compile(r"(?<!\d)(\d{4,5})\s*-\s*(\d{6,8})(?!\d)")
+
+
+def extraer_comprobante_factura(pdf_path: Path) -> tuple[str, str] | None:
+    """Punto de venta y número del comprobante -- respaldo genérico (ver
+    COMPROBANTE_RE) para cuando el proveedor no tiene su propio extractor
+    calibrado. Devuelve None si no encuentra el patrón, para que quede en
+    blanco y se complete a mano en Centum."""
+    texto = extraer_texto(pdf_path)
+    m = COMPROBANTE_RE.search(texto)
+    if not m:
+        return None
+    return m.group(1), m.group(2)
+
 
 def _normalizar_cuit(cuit: str) -> str:
     return re.sub(r"\D", "", cuit)
