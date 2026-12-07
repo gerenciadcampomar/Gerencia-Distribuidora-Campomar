@@ -53,6 +53,15 @@ from campomar_compras.provider_parsers import (
 )
 from campomar_compras.validator import validar_subtotal
 
+# Marcador de versión, sin relación con git (el ZIP que se baja no es un
+# clon) -- se actualiza a mano en cada cambio real, para poder confirmar
+# con certeza, mirando la consola, si una corrida usa el código más nuevo
+# o uno viejo que quedó sin reemplazar. Pedido explícito del usuario tras
+# varias corridas seguidas con resultados idénticos a los de antes de un
+# arreglo, que terminaron siendo, cada vez, código desactualizado sin
+# reemplazar -- esto saca la duda de encima apenas arranca el comando.
+VERSION = "2026-12-07-oro-guion-y-fecha"
+
 REGLAS_CODIGO = {"ralux": regla_codigo_ralux}
 
 POLL_SEGUNDOS = 10
@@ -380,7 +389,13 @@ def procesar_factura(
     lineas_reporte = [
         f"Factura: {pdf_path.name}",
         f"Proveedor: {slug}",
-        f"Remitos elegidos: {', '.join(numeros_elegidos) or '(ninguno)'}",
+        # Pedido explícito del usuario, tras un error real (traía TODOS
+        # los remitos pendientes sin darse cuenta de por qué): mostrar acá
+        # mismo, sin tener que preguntar, si se pudo extraer la fecha del
+        # comprobante y si por eso se filtró por ventana de días o no.
+        f"Fecha factura/presupuesto: "
+        f"{fecha_factura.strftime('%d/%m/%Y') if fecha_factura else 'NO ENCONTRADA -- se trajeron TODOS los remitos pendientes, sin filtrar por fecha'}",
+        f"Remitos elegidos (ventana de {RANGO_DIAS_REMITOS} días): {', '.join(numeros_elegidos) or '(ninguno)'}",
         "",
         marcador_codigos,
         "",
@@ -632,7 +647,9 @@ def procesar_factura_generico(
     lineas_reporte = [
         f"Factura: {pdf_path.name}",
         f"Proveedor: genérico (CUIT {cuit_buscar}, sin parser calibrado)",
-        f"Remitos elegidos: {', '.join(numeros_elegidos) or '(ninguno)'}",
+        f"Fecha factura/presupuesto: "
+        f"{fecha_factura.strftime('%d/%m/%Y') if fecha_factura else 'NO ENCONTRADA -- se trajeron TODOS los remitos pendientes, sin filtrar por fecha'}",
+        f"Remitos elegidos (ventana de {RANGO_DIAS_REMITOS} días): {', '.join(numeros_elegidos) or '(ninguno)'}",
         "",
         marcador_codigos,
         "",
@@ -715,6 +732,7 @@ def correr_watcher(
     numero: str | None = None,
     factura_pdf: str | None = None,
 ) -> None:
+    print(f"campomar_compras versión: {VERSION}")
     carpetas = Carpetas(carpeta_base)
     carpetas.crear()
     credenciales = _credenciales_desde_entorno()
