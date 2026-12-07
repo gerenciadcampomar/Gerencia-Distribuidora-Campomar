@@ -25,6 +25,14 @@ Positivo...", confirmado real con Autopartes Oro) -- ahí la cantidad y
 el código salen del mismo match, sin ambigüedad de qué token adyacente es
 cuál (ver _lineas_por_cantidad_y_codigo_entre_parentesis).
 
+Tercer patrón de ancla: el mismo proveedor (Autopartes Oro) imprime su
+FACTURA con el código entre paréntesis, pero su PRESUPUESTO -- un
+comprobante distinto, con otra plantilla -- en cambio pega el código
+directo seguido de un guion, sin paréntesis (ej. "50 11701 (+)-Borne
+universal comun Positivo..."). Confirmado real que un mismo proveedor
+puede tener más de un formato de comprobante -- no alcanza con calibrar
+"la" factura de cada uno (ver _lineas_por_cantidad_y_codigo_con_guion).
+
 Para el caso en que el código queda lejos de la cantidad (con toda la
 descripción en el medio) y ninguna de las dos anclas lo encuentra, entra
 la búsqueda inversa (ver extraer_lineas_generico): confirma que el
@@ -119,6 +127,29 @@ def _lineas_por_cantidad_y_codigo_entre_parentesis(pdf_path: Path) -> list[Invoi
     ]
 
 
+# "<cantidad entera> <código>-<descripción>" al principio del renglón --
+# mismo código (con su signo propio entre paréntesis, si lo tiene) que el
+# patrón anterior, pero sin los paréntesis exteriores: acá el código
+# termina pegado a un guion en vez de a un paréntesis de cierre.
+_CANTIDAD_CODIGO_CON_GUION_RE = re.compile(
+    r"^(?P<cantidad>\d{1,4})\s+(?P<codigo>\d+(?:\s*\([+-]\))?)-", re.MULTILINE
+)
+
+
+def _lineas_por_cantidad_y_codigo_con_guion(pdf_path: Path) -> list[InvoiceLine]:
+    texto = extraer_texto(pdf_path)
+    return [
+        InvoiceLine(
+            codigo_proveedor=m.group("codigo"),
+            descripcion="",
+            cantidad=float(m.group("cantidad")),
+            precio_unitario=0.0,
+            subtotal=0.0,
+        )
+        for m in _CANTIDAD_CODIGO_CON_GUION_RE.finditer(texto)
+    ]
+
+
 def _buscar_codigos_sueltos(pdf_path: Path, codigos: list[str]) -> list[InvoiceLine]:
     """Para códigos del remito que la pasada por ancla de cantidad no
     encontró: busca cada uno como texto suelto en el PDF entero (ej.
@@ -147,17 +178,21 @@ def _buscar_codigos_sueltos(pdf_path: Path, codigos: list[str]) -> list[InvoiceL
 def extraer_lineas_generico(pdf_path: Path, codigos_remito: list[str] | None = None) -> list[InvoiceLine]:
     """codigos_remito: lista de "Código propio Proveedor" ya leídos del
     remito en Centum -- si se pasa, cualquiera de esos códigos que NO
-    haya aparecido por ninguna de las dos anclas se busca también como
+    haya aparecido por ninguna de las tres anclas se busca también como
     texto suelto en el PDF (ver _buscar_codigos_sueltos); esas líneas
     quedan con cantidad=1.0 sin confirmar, para que watcher.py las marque
     aparte en el reporte."""
     lineas = _lineas_por_ancla_de_cantidad(pdf_path)
     ya_encontrados = {l.codigo_proveedor for l in lineas}
-    for linea in _lineas_por_cantidad_y_codigo_entre_parentesis(pdf_path):
-        if linea.codigo_proveedor in ya_encontrados:
-            continue
-        lineas.append(linea)
-        ya_encontrados.add(linea.codigo_proveedor)
+    for pasada in (
+        _lineas_por_cantidad_y_codigo_entre_parentesis,
+        _lineas_por_cantidad_y_codigo_con_guion,
+    ):
+        for linea in pasada(pdf_path):
+            if linea.codigo_proveedor in ya_encontrados:
+                continue
+            lineas.append(linea)
+            ya_encontrados.add(linea.codigo_proveedor)
     if codigos_remito:
         faltan = [c for c in codigos_remito if c not in ya_encontrados]
         lineas.extend(_buscar_codigos_sueltos(pdf_path, faltan))
