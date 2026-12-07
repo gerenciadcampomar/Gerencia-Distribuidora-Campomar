@@ -101,7 +101,15 @@ def extraer_comprobante_nosso(pdf_path: Path) -> tuple[str, str] | None:
 # --- Ralux --------------------------------------------------------------
 
 RALUX_LINE_RE = re.compile(
-    r"^(?P<codigo>[A-Z0-9]+(?:-[A-Z0-9]+)+)\s+(?P<descripcion>.+?)\s+"
+    # \[?...\]?: confirmado real con una factura nueva de Ralux que ahora
+    # imprime el código entre corchetes ("[REL046-157PLUS] RELAY DOBLE
+    # SALIDA...") -- antes iba suelto, sin corchetes. El ^ exigía el
+    # código justo al principio del renglón, así que ninguna línea
+    # matcheaba más: 0 líneas parseadas, factura entera caía a
+    # "excedente" contra el remito, un falso "todo OK" peligroso que
+    # expuso que el marcador de códigos/cantidades no contemplaba este
+    # caso (ver watcher.py).
+    r"^\[?(?P<codigo>[A-Z0-9]+(?:-[A-Z0-9]+)+)\]?\s+(?P<descripcion>.+?)\s+"
     r"(?P<cantidad>\d+,\d{3})\s+\$\s*(?P<precio>[\d.]+,\d{4})\s+"
     r"(?P<disc>\d+,\d{2})\s+\$\s*(?P<subtotal>[\d.]+,\d{2})\s+"
     r"(?P<ivapct>\d+\.\d)%\s+\$\s*(?P<total>[\d.]+,\d{2})\s*$"

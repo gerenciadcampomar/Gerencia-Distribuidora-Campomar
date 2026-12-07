@@ -86,6 +86,20 @@ def test_ralux_linea_codigo_con_descuento():
     assert _num_eu(m.group("total")) == 33119.97
 
 
+def test_ralux_linea_con_codigo_entre_corchetes():
+    # Confirmado real con una factura nueva de Ralux: ahora imprime el
+    # código entre corchetes ("[REL046-157PLUS] RELAY..."), antes iba
+    # suelto -- sin este caso, 0 líneas parseaban y toda la factura caía
+    # a "excedente" contra el remito.
+    m = RALUX_LINE_RE.match(
+        "[REL046-157PLUS] RELAY DOBLE SALIDA ECONOMICO 50A 100,000 $ 5.342,0000 57,25 $ 228.370,50 21.0% $ 276.328,31"
+    )
+    assert m
+    assert m.group("codigo") == "REL046-157PLUS"
+    assert _num_eu(m.group("cantidad")) == 100.0
+    assert _num_eu(m.group("subtotal")) == 228370.50
+
+
 def test_ralux_totales():
     # Orden real observado en el PDF: el importe va antes de la jurisdicción.
     texto = (

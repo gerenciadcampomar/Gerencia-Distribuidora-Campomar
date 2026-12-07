@@ -60,7 +60,7 @@ from campomar_compras.validator import validar_subtotal
 # varias corridas seguidas con resultados idénticos a los de antes de un
 # arreglo, que terminaron siendo, cada vez, código desactualizado sin
 # reemplazar -- esto saca la duda de encima apenas arranca el comando.
-VERSION = "2026-12-07-fix-cantidad-no-se-borraba"
+VERSION = "2026-12-07-ralux-corchetes-y-falso-ok"
 
 REGLAS_CODIGO = {"ralux": regla_codigo_ralux}
 
@@ -366,8 +366,31 @@ def procesar_factura(
     # un ajuste que no se pudo verificar en pantalla), todavía NO está.
     # Esta es ahora la señal que decide el veredicto final (ver más abajo)
     # -- precio y descuentos ya no son parte de esta decisión.
+    # Confirmado con error real (Ralux, factura con el código impreso
+    # entre corchetes que el parser todavía no reconocía): con 0 líneas
+    # extraídas de la factura, TODO el remito queda como "excedente" (no
+    # hay ninguna línea de factura con la que matchear), y como
+    # codigos_sin_resolver solo mira excedentes_parciales/ajustes, acá da
+    # vacío -- marcaba "CÓDIGOS Y CANTIDADES: OK" cuando en realidad no
+    # se comparó NADA, probablemente porque el parser falló. Mismo
+    # peligro que ya tenía resuelto validar_subtotal (ver
+    # hay_algun_match_con_factura ahí) pero que este marcador, al dejar
+    # de depender de validacion.ok, había dejado de contemplar.
+    hay_algun_match_con_factura = any(r.invoice_line is not None for r in resultados)
+    sin_ningun_match = bool(resultados) and not hay_algun_match_con_factura
     codigos_sin_resolver = excedentes_parciales_sin_ajustar + ajustes_no_verificados
-    if codigos_sin_resolver:
+    if sin_ningun_match:
+        marcador_codigos = (
+            ">>> CÓDIGOS Y CANTIDADES: NO OK -- NINGÚN artículo de la factura matcheó con el "
+            "remito (todo quedó como excedente). Probablemente el parser no leyó bien esta "
+            "factura -- revisar antes de continuar, NO guardar. <<<"
+        )
+        notificar_usuario(
+            f"Compra con pendientes ({slug})",
+            f"Comprobante {numero_comprobante}: ningún artículo matcheó con el remito, "
+            "probablemente falló el parser. Revisá antes de continuar, NO guardes.",
+        )
+    elif codigos_sin_resolver:
         marcador_codigos = (
             f">>> CÓDIGOS Y CANTIDADES: NO OK -- quedaron {len(codigos_sin_resolver)} código(s) "
             "sin poder ajustar solo, no coinciden todavía con el comprobante (ver detalle abajo). <<<"
@@ -512,7 +535,7 @@ def procesar_factura(
         "",
         ">>> NO guardes todavía: hay códigos/cantidades sin resolver (ver arriba). La "
         "pestaña quedó abierta. <<<"
-        if codigos_sin_resolver
+        if (sin_ningun_match or codigos_sin_resolver)
         else ">>> Códigos y cantidades OK. Precio y descuentos NO están validados en "
         "esta etapa -- revisalos a mano antes de guardar. <<<",
     ]
@@ -621,8 +644,24 @@ def procesar_factura_generico(
     client.mostrar_totales()
 
     numero_comprobante = f"{punto_venta}-{numero}" if punto_venta and numero else pdf_path.name
-    hay_revision_manual = bool(excedentes_parciales_sin_ajustar or faltantes or ajustes_no_verificados)
-    if hay_revision_manual:
+    # Mismo chequeo que en procesar_factura (ver ahí el error real que lo
+    # motivó, Ralux): si no se extrajo ninguna línea de la factura (el
+    # extractor genérico falló del todo), TODO el remito queda como
+    # "excedente" sin ningún "faltante" -- hay_revision_manual daba falso
+    # OK en ese caso.
+    hay_algun_match_con_factura = any(r.invoice_line is not None for r in resultados)
+    sin_ningun_match = bool(resultados) and not hay_algun_match_con_factura
+    hay_revision_manual = bool(
+        sin_ningun_match or excedentes_parciales_sin_ajustar or faltantes or ajustes_no_verificados
+    )
+    if sin_ningun_match:
+        notificar_usuario(
+            f"Compra genérica con pendientes (CUIT {cuit_buscar})",
+            f"Comprobante {numero_comprobante}: ningún artículo matcheó con el remito, "
+            "probablemente falló la extracción de código/cantidad. Revisá antes de "
+            "continuar, NO guardes.",
+        )
+    elif hay_revision_manual:
         notificar_usuario(
             f"Compra genérica con pendientes (CUIT {cuit_buscar})",
             f"Comprobante {numero_comprobante}: código y cantidad procesados, pero hay "
@@ -636,7 +675,13 @@ def procesar_factura_generico(
             "precio ni descuentos -- revisalos vos antes de guardar.",
         )
 
-    if hay_revision_manual:
+    if sin_ningun_match:
+        marcador_codigos = (
+            ">>> CÓDIGOS Y CANTIDADES: NO OK -- NINGÚN artículo de la factura matcheó con "
+            "el remito (todo quedó como excedente). Probablemente falló la extracción de "
+            "código/cantidad -- revisar antes de continuar, NO guardar. <<<"
+        )
+    elif hay_revision_manual:
         marcador_codigos = (
             ">>> CÓDIGOS Y CANTIDADES: NO OK -- hay algo que todavía no coincide con el "
             "comprobante, revisá el detalle abajo. <<<"
