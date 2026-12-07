@@ -37,6 +37,16 @@ def test_fecha_ralux_sin_espacio_tras_dos_puntos():
     assert m.groups() == ("06", "08", "2026")
 
 
+def test_fecha_oro_con_de_emision_en_el_medio():
+    # Confirmado real (Autopartes Oro, factura y presupuesto): el rótulo
+    # no es "FECHA:" solo, trae "de Emision" en el medio -- sin esto, el
+    # extractor genérico de fecha no encontraba nada, y entonces
+    # _elegir_remitos_mas_cercanos traía TODOS los remitos pendientes del
+    # proveedor en vez de filtrar por cercanía de fecha.
+    m = FECHA_RE.search("COD. Fecha de Emision: 26/11/2026")
+    assert m.groups() == ("26", "11", "2026")
+
+
 def test_identificar_por_razon_social_cuando_no_hay_cuit(tmp_path, monkeypatch):
     """Comprobante "así nomás" sin CUIT pero que sí menciona el nombre del
     proveedor en el texto -- debe identificarlo antes de recurrir al

@@ -23,9 +23,11 @@ CUIT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# "Fecha: 28/8/2026" (Nosso) o "FECHA:06/08/2026" (Ralux) -> acepta con o sin
-# ceros a la izquierda en día/mes.
-FECHA_RE = re.compile(r"FECHA\s*:?\s*(\d{1,2})/(\d{1,2})/(\d{4})", re.IGNORECASE)
+# "Fecha: 28/8/2026" (Nosso), "FECHA:06/08/2026" (Ralux) o "Fecha de
+# Emision: 26/11/2026" (Autopartes Oro, confirmado real en su factura y
+# en su presupuesto) -> acepta con o sin ceros a la izquierda en día/mes,
+# y con o sin la frase "de Emisión" en el medio.
+FECHA_RE = re.compile(r"FECHA(?:\s+DE\s+EMISI[OÓ]N)?\s*:?\s*(\d{1,2})/(\d{1,2})/(\d{4})", re.IGNORECASE)
 
 # Punto de venta y número del comprobante, formato estándar argentino
 # "NNNN-NNNNNNNN" (4 o 5 dígitos, guion, 6 a 8 dígitos) -- confirmado real
