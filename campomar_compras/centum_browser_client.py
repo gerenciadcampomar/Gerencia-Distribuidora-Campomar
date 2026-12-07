@@ -773,7 +773,20 @@ class CentumBrowserClient:
             ).first
             objetivo = str(int(round(nueva_cantidad)))
             for _ in range(4):
-                campo.fill(objetivo)
+                # Confirmado con error real (Autopartes Oro): fill() solo
+                # NO borra el valor viejo en este campo -- quedó
+                # "1.500,000151515" después de varios intentos, es decir
+                # "1.500,000" con un "15" pegado al final por cada
+                # reintento (este campo tiene algún formateo propio de
+                # Centum que no deja que fill() lo limpie del todo, mismo
+                # problema de fondo que Fecha Documento, pero acá
+                # concatena en vez de pisar). Por eso primero se selecciona
+                # todo y se borra con el teclado de verdad, y se escribe
+                # tecla por tecla (press_sequentially) en vez de fill().
+                campo.click()
+                self.page.keyboard.press("Control+A")
+                self.page.keyboard.press("Delete")
+                campo.press_sequentially(objetivo)
                 campo.press("Tab")
                 self.page.wait_for_timeout(1000)
                 if campo.input_value().strip() == objetivo:

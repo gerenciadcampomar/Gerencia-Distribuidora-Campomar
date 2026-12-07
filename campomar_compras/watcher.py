@@ -60,7 +60,7 @@ from campomar_compras.validator import validar_subtotal
 # varias corridas seguidas con resultados idénticos a los de antes de un
 # arreglo, que terminaron siendo, cada vez, código desactualizado sin
 # reemplazar -- esto saca la duda de encima apenas arranca el comando.
-VERSION = "2026-12-07-oro-guion-y-fecha"
+VERSION = "2026-12-07-fix-cantidad-no-se-borraba"
 
 REGLAS_CODIGO = {"ralux": regla_codigo_ralux}
 
