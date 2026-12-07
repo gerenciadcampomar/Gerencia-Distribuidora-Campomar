@@ -960,56 +960,74 @@ def correr_watcher(
         while True:
             for pdf_path in sorted(carpetas.pendientes.glob("*.pdf")):
                 print(f"Procesando {pdf_path.name}...")
-                nueva_pestana = context.new_page()
-                client_factura = CentumBrowserClient(nueva_pestana, directorio_debug=carpetas.base / "debug")
-                # BUG REAL encontrado con evidencia (captura + diagnóstico
-                # de consola): esta pestaña nueva arranca en blanco
-                # (about:blank) y acá nunca se la navegaba a ningún lado
-                # antes de intentar ir_a_compras_crear() -- por eso nunca
-                # encontraba el menú: no es que tardara en cargar, es que
-                # no había NADA cargado, ni siquiera el login. Mismo
-                # patrón que ya se resolvía bien en la rama de
-                # --modo solo-validar con varios PDFs (más abajo en este
-                # archivo): pestaña nueva en el mismo contexto comparte
-                # cookies/sesión, pero igual hay que mandarla a la URL de
-                # Centum y, si no quedó la sesión, volver a loguearse.
-                nueva_pestana.goto(credenciales.url_login)
-                nueva_pestana.wait_for_load_state("networkidle")
+                navegador_cerrado = False
                 try:
-                    nueva_pestana.get_by_placeholder("Usuario").wait_for(timeout=3000)
-                    client_factura.login(credenciales)
-                except Exception:  # noqa: BLE001 - ya está logueado, el campo no aparece
-                    pass
-                # Confirmado con error real (Punto de Venta/Número vacíos en
-                # pantalla): el extractor automático de número de
-                # comprobante (ver extraer_comprobante_md/_some/_nosso y
-                # PROVIDER_COMPROBANTE_PARSERS) ya existe y se usa en la
-                # rama de --modo solo-validar con varios PDFs, pero acá en
-                # el bucle principal nunca se llamaba -- procesar_factura()
-                # se quedaba sin punto_venta/numero y dejaba esos dos
-                # campos obligatorios en blanco para completar a mano. Si
-                # el proveedor no tiene extractor propio (o ni se
-                # identifica), se usa el patrón genérico "NNNN-NNNNNNNN"
-                # (ver extraer_comprobante_factura, confirmado real en
-                # varios proveedores sin relación entre sí) antes de
-                # rendirse y dejarlo en blanco.
-                try:
-                    slug_pdf = identificar_proveedor(pdf_path)
-                    extractor_comprobante = PROVIDER_COMPROBANTE_PARSERS.get(slug_pdf, extraer_comprobante_factura)
-                    punto_venta_pdf, numero_pdf = extractor_comprobante(pdf_path) or (None, None)
-                except Exception:  # noqa: BLE001 - si no se puede leer, queda para completar a mano
-                    punto_venta_pdf, numero_pdf = None, None
-                try:
+                    nueva_pestana = context.new_page()
+                    client_factura = CentumBrowserClient(nueva_pestana, directorio_debug=carpetas.base / "debug")
+                    # BUG REAL encontrado con evidencia (captura + diagnóstico
+                    # de consola): esta pestaña nueva arranca en blanco
+                    # (about:blank) y acá nunca se la navegaba a ningún lado
+                    # antes de intentar ir_a_compras_crear() -- por eso nunca
+                    # encontraba el menú: no es que tardara en cargar, es que
+                    # no había NADA cargado, ni siquiera el login. Mismo
+                    # patrón que ya se resolvía bien en la rama de
+                    # --modo solo-validar con varios PDFs (más abajo en este
+                    # archivo): pestaña nueva en el mismo contexto comparte
+                    # cookies/sesión, pero igual hay que mandarla a la URL de
+                    # Centum y, si no quedó la sesión, volver a loguearse.
+                    nueva_pestana.goto(credenciales.url_login)
+                    nueva_pestana.wait_for_load_state("networkidle")
+                    try:
+                        nueva_pestana.get_by_placeholder("Usuario").wait_for(timeout=3000)
+                        client_factura.login(credenciales)
+                    except Exception:  # noqa: BLE001 - ya está logueado, el campo no aparece
+                        pass
+                    # Confirmado con error real (Punto de Venta/Número vacíos en
+                    # pantalla): el extractor automático de número de
+                    # comprobante (ver extraer_comprobante_md/_some/_nosso y
+                    # PROVIDER_COMPROBANTE_PARSERS) ya existe y se usa en la
+                    # rama de --modo solo-validar con varios PDFs, pero acá en
+                    # el bucle principal nunca se llamaba -- procesar_factura()
+                    # se quedaba sin punto_venta/numero y dejaba esos dos
+                    # campos obligatorios en blanco para completar a mano. Si
+                    # el proveedor no tiene extractor propio (o ni se
+                    # identifica), se usa el patrón genérico "NNNN-NNNNNNNN"
+                    # (ver extraer_comprobante_factura, confirmado real en
+                    # varios proveedores sin relación entre sí) antes de
+                    # rendirse y dejarlo en blanco.
+                    try:
+                        slug_pdf = identificar_proveedor(pdf_path)
+                        extractor_comprobante = PROVIDER_COMPROBANTE_PARSERS.get(slug_pdf, extraer_comprobante_factura)
+                        punto_venta_pdf, numero_pdf = extractor_comprobante(pdf_path) or (None, None)
+                    except Exception:  # noqa: BLE001 - si no se puede leer, queda para completar a mano
+                        punto_venta_pdf, numero_pdf = None, None
                     reporte = procesar_factura(
                         pdf_path, client_factura, carpetas, punto_venta=punto_venta_pdf, numero=numero_pdf
                     )
                 except PasoCentumError as exc:
                     reporte = f"ERROR procesando {pdf_path.name}: {exc}"
+                except Exception as exc:  # noqa: BLE001 - cualquier otra falla (ej. el navegador se
+                    # cerró a mano) no debe tirar abajo TODO el watcher -- se
+                    # reporta igual que un PasoCentumError y se sigue con el
+                    # próximo PDF. Confirmado con error real: cerrar el
+                    # navegador en el medio de una corrida tiraba un
+                    # traceback crudo de Playwright que terminaba el proceso
+                    # entero, dejando de vigilar la carpeta sin ningún aviso
+                    # claro.
+                    reporte = f"ERROR procesando {pdf_path.name}: {exc}"
+                    if "closed" in str(exc).lower():
+                        navegador_cerrado = True
 
                 (carpetas.reportes / f"{pdf_path.stem}.txt").write_text(reporte, encoding="utf-8")
                 shutil.move(str(pdf_path), str(carpetas.procesadas / pdf_path.name))
                 print(reporte)
                 print("-" * 60)
+                if navegador_cerrado:
+                    print(
+                        "El navegador se cerró (a mano, probablemente) -- no puedo seguir "
+                        "vigilando sin él. Volvé a correr el comando para abrir uno nuevo."
+                    )
+                    return
 
             time.sleep(POLL_SEGUNDOS)
 
