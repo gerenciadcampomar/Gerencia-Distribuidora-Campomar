@@ -528,7 +528,19 @@ def procesar_factura_generico(
     solos como Concepto (necesitaría un precio que acá no tenemos, y
     cargarlo en $0 sería un dato falso) -- quedan marcados en el reporte
     para cargarlos a mano con el precio real de la factura."""
-    cuit_buscar = extraer_cuit_proveedor(pdf_path)
+    # Confirmado con error real (presupuesto de Autopartes Oro): un
+    # comprobante "no oficial" puede no imprimir el CUIT del proveedor en
+    # ningún lado (ni siquiera su razón social, solo los datos del
+    # comprador) -- antes acá solo se intentaba extraer_cuit_proveedor
+    # directo sobre ESE documento puntual. Ahora primero se usa la misma
+    # cascada completa que la vía calibrada (identificar_proveedor: CUIT
+    # -> razón social -> pista de texto -> nombre de archivo) para
+    # resolver un slug ya conocido -- aprovechando que el proveedor puede
+    # haberse identificado antes por otro comprobante del mismo lote (ej.
+    # la factura real) -- y de ahí sacar su CUIT de cuits.json. Si tampoco
+    # eso encuentra nada, cae al intento directo de siempre.
+    slug_generico = identificar_proveedor(pdf_path)
+    cuit_buscar = (cuit_proveedor(slug_generico) if slug_generico else None) or extraer_cuit_proveedor(pdf_path)
     if cuit_buscar is None:
         return (
             f"NO PROCESADO: no encontré el CUIT del proveedor en '{pdf_path.name}'. "

@@ -16,6 +16,7 @@ CUITS_PATH = Path(__file__).parent / "providers" / "cuits.json"
 NOMBRES_CENTUM_PATH = Path(__file__).parent / "providers" / "nombres_centum.json"
 JURISDICCIONES_CENTUM_PATH = Path(__file__).parent / "providers" / "jurisdicciones_centum.json"
 DESCUENTOS_CENTUM_PATH = Path(__file__).parent / "providers" / "descuentos_centum.json"
+PISTAS_TEXTO_PATH = Path(__file__).parent / "providers" / "pistas_texto.json"
 
 CUIT_RE = re.compile(
     r"C\.?U\.?I\.?T\.?\s*(?:Nro\.?|N[°º]?)?\s*[:\.]?\s*([\d][\d\-]{9,12}\d)",
@@ -99,17 +100,44 @@ def _identificar_por_nombre_archivo(pdf_path: Path) -> str | None:
     return None
 
 
+def _cargar_pistas_texto() -> dict[str, str]:
+    if not PISTAS_TEXTO_PATH.exists():
+        return {}
+    return json.loads(PISTAS_TEXTO_PATH.read_text(encoding="utf-8"))
+
+
+def _identificar_por_pista_texto(pdf_path: Path) -> str | None:
+    """Respaldo para cuando ni el CUIT ni la razón social aparecen en el
+    texto -- confirmado real con el presupuesto de Autopartes Oro: no
+    imprime ninguno de los dos (solo los datos de Distribuidora Campomar
+    como comprador), así que _identificar_por_razon_social tampoco lo
+    encuentra. Lo único que queda es alguna otra marca de texto propia y
+    estable del proveedor -- en ese caso, la IP del servidor interno que
+    emite el comprobante ("192.168.1.98:5478", igual en la factura y en
+    el presupuesto reales). No hay una regla general para esto -- se
+    configura a mano por proveedor en providers/pistas_texto.json (pista
+    de texto literal -> slug), igual que cuits.json."""
+    texto = extraer_texto(pdf_path)
+    for pista, slug in _cargar_pistas_texto().items():
+        if pista in texto:
+            return slug
+    return None
+
+
 def identificar_proveedor(pdf_path: Path) -> str | None:
     """Devuelve el slug de proveedor (ej. 'nosso', 'ralux') a partir del
     PDF, probando en orden: CUIT -> nombre del proveedor dentro del texto
-    -> nombre del archivo. Devuelve None si ninguna de las tres
-    funciona."""
+    -> otra pista de texto configurada a mano -> nombre del archivo.
+    Devuelve None si ninguna funciona."""
     cuit = extraer_cuit_proveedor(pdf_path)
     if cuit is not None:
         slug = _cargar_tabla_cuits().get(cuit)
         if slug is not None:
             return slug
     slug = _identificar_por_razon_social(pdf_path)
+    if slug is not None:
+        return slug
+    slug = _identificar_por_pista_texto(pdf_path)
     if slug is not None:
         return slug
     return _identificar_por_nombre_archivo(pdf_path)

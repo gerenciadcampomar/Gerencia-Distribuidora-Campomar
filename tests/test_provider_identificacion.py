@@ -71,6 +71,25 @@ def test_identificar_por_nombre_archivo_sin_coincidencia(tmp_path, monkeypatch):
     assert identificar_proveedor(pdf_falso) is None
 
 
+def test_identificar_por_pista_texto_cuando_no_hay_cuit_ni_razon_social(tmp_path, monkeypatch):
+    """Confirmado real (presupuesto de Autopartes Oro): no imprime CUIT
+    ni razón social del proveedor en ningún lado, solo los datos del
+    comprador -- la única marca de texto propia y estable es la IP del
+    servidor interno que emite el comprobante, igual en la factura y en
+    el presupuesto reales de ese proveedor."""
+    monkeypatch.setattr(provider_identificacion, "extraer_cuit_proveedor", lambda pdf_path: None)
+    monkeypatch.setattr(provider_identificacion, "_cargar_tabla_cuits", lambda: {})
+    monkeypatch.setattr(provider_identificacion, "_cargar_pistas_texto", lambda: {"192.168.1.98:5478": "oro"})
+    monkeypatch.setattr(
+        provider_identificacion,
+        "extraer_texto",
+        lambda pdf_path: "192.168.1.98:5478/oro1/ngf_imprimefactura.jsp?idc=75552\nX Presupuesto\n...",
+    )
+    pdf_falso = tmp_path / "RTO_49135.pdf"
+    pdf_falso.write_bytes(b"x")
+    assert identificar_proveedor(pdf_falso) == "oro"
+
+
 def test_comprobante_re_reconoce_el_patron_en_varios_proveedores_reales():
     # Confirmado real en cuatro proveedores sin relación entre sí (MD,
     # Some, Nosso, Autopartes Oro): todos numeran "NNNN-NNNNNNNN" en algún
